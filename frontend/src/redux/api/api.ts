@@ -258,6 +258,14 @@ const api = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["claims", "myFoundItems", "foundItems", "adminData", "notifications"],
     }),
+
+    regenerateClaimHandover: builder.mutation({
+      query: (claimId: string) => ({
+        url: `/claims/${claimId}/regenerate-handover`,
+        method: "POST",
+      }),
+      invalidatesTags: ["claims", "myFoundItems", "notifications"],
+    }),
     // admin stats
     adminStats: builder.query({
       query: () => {
@@ -524,6 +532,7 @@ export const {
   useCreateClaimMutation,
   useMyClaimsQuery,
   useVerifyClaimHandoverMutation,
+  useRegenerateClaimHandoverMutation,
   useGetMyLostItemQuery,
   useEditMyLostItemMutation,
   useDeleteMyLostItemMutation,

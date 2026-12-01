@@ -422,10 +422,97 @@ const verifyClaimHandover = async (
   return { status: "RECEIVED" };
 };
 
+const regenerateClaimHandoverOtp = async (
+  claimId: string,
+  requester: JwtPayload
+) => {
+  const claim = await prisma.claim.findFirst({
+    where: { id: claimId, isDeleted: false },
+    include: {
+      foundItem: true,
+      user: { select: { id: true, email: true, emailVerified: true } },
+      handover: true,
+    },
+  });
+
+  if (!claim) throw new AppError(404, "Claim not found.");
+
+  const isFinder = claim.foundItem.userId === requester.id;
+  const isClaimant = claim.userId === requester.id;
+  const isAdmin = requester.role === "ADMIN" || requester.role === "SUPER_ADMIN";
+
+  if (!isFinder && !isClaimant && !isAdmin) {
+    throw new AppError(403, "You are not authorized to regenerate this handover code.");
+  }
+
+  if (claim.status !== "APPROVED" || claim.foundItem.isClaimed) {
+    throw new AppError(409, "This claim is not awaiting handover.");
+  }
+
+  if (claim.handover?.receivedAt || claim.handover?.verifiedAt) {
+    throw new AppError(409, "This handover has already been completed.");
+  }
+
+  const otp = String(randomInt(100000, 1000000));
+  const otpHash = await bcrypt.hash(otp, 12);
+  const otpEncrypted = encryptOtp(otp);
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+  await prisma.claimHandover.upsert({
+    where: { claimId },
+    create: { claimId, otpHash, otpEncrypted, expiresAt, attempts: 0 },
+    update: {
+      otpHash,
+      otpEncrypted,
+      expiresAt,
+      attempts: 0,
+      sentAt: new Date(),
+      verifiedAt: null,
+      receivedAt: null,
+    },
+  });
+
+  const safeItemName = claim.foundItem.foundItemName.replace(
+    /[&<>\"']/g,
+    (character) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      "\"": "&quot;",
+      "'": "&#39;",
+    })[character]!
+  );
+
+  try {
+    await deliverOtp({
+      to: claim.user.email,
+      otp,
+      subject: "Your new Findora item handover code",
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto">
+          <h2>Your new handover code</h2>
+          <p>A new handover code was generated for <strong>${safeItemName}</strong>.</p>
+          <p>Share this code with the finder only when you are physically receiving the item:</p>
+          <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:16px;background:#f3f4f6;text-align:center">${otp}</div>
+          <p>This code expires in 10 minutes.</p>
+        </div>
+      `,
+    });
+  } catch (emailError) {
+    console.error(
+      `Claim ${claimId} handover OTP regenerated, but email delivery failed:`,
+      emailError
+    );
+  }
+
+  return { expiresAt };
+};
+
 export const claimsService = {
   createClaim,
   getClaim,
   getMyClaim,
   updateClaimStatus,
   verifyClaimHandover,
+  regenerateClaimHandoverOtp,
 };

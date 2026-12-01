@@ -307,6 +307,69 @@ const MyClaimReqPage = () => {
           );
         })()}
 
+        {/* Top Claimant Handover OTP Banner */}
+        {(() => {
+          const awaitingClaims = (claimsData?.data || []).filter(
+            (c: Claim) => c.status === "APPROVED" && !c.handover?.receivedAt
+          );
+          if (!awaitingClaims.length) return null;
+          return (
+            <div className="mb-6 rounded-2xl border border-accent/40 bg-accent/10 p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-base font-bold text-ink">
+                  Handover Verification Codes ({awaitingClaims.length})
+                </h2>
+                <span className="badge badge-accent">Awaiting Handover</span>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {awaitingClaims.map((claim: Claim) => {
+                  const hasActiveOtp =
+                    claim.handover?.otp &&
+                    claim.handover?.expiresAt &&
+                    new Date(claim.handover.expiresAt) > new Date();
+                  return (
+                    <div
+                      key={claim.id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-surface-2 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div>
+                        <p className="font-semibold text-ink">
+                          {claim?.foundItem?.foundItemName}
+                        </p>
+                        <p className="text-xs text-ink-mute">
+                          Finder: {claim?.foundItem?.user?.username || "Unknown"}
+                          {hasActiveOtp
+                            ? ` · Expires ${new Date(claim.handover!.expiresAt!).toLocaleTimeString()}`
+                            : " · Code expired"}
+                        </p>
+                      </div>
+                      {hasActiveOtp ? (
+                        <div className="rounded-xl border border-accent/30 bg-surface-1 px-4 py-2 text-center">
+                          <span className="block text-[10px] uppercase tracking-wider text-ink-mute">
+                            Handover OTP
+                          </span>
+                          <span className="text-2xl font-extrabold tracking-[0.25em] text-accent">
+                            {claim.handover!.otp}
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isRegeneratingHandover}
+                          onClick={() => regenerateClaimHandover(claim.id)}
+                          className="btn btn-primary btn-sm whitespace-nowrap"
+                        >
+                          {isRegeneratingHandover ? "Generating..." : "Generate New OTP"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Claims Table */}
         {filteredAndSortedClaims.length === 0 ? (
           <div className="py-16 text-center">
@@ -467,9 +530,19 @@ const MyClaimReqPage = () => {
                               )}
 
                             {claim.status === "APPROVED" && !claim.handover?.otp && (
-                              <span className="text-xs text-ink-mute">
-                                Handover code expired or unavailable. Contact support.
-                              </span>
+                              <div className="space-y-1.5">
+                                <span className="block text-xs text-ink-mute">
+                                  Handover code expired or unavailable.
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isRegeneratingHandover}
+                                  onClick={() => regenerateClaimHandover(claim.id)}
+                                  className="btn btn-outline btn-sm"
+                                >
+                                  {isRegeneratingHandover ? "Generating..." : "Generate New OTP"}
+                                </button>
+                              </div>
                             )}
 
                             {claim.status === "RECEIVED" && (

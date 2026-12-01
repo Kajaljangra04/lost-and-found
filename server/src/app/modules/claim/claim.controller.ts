@@ -100,10 +100,29 @@ const verifyClaimHandover = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
+const regenerateClaimHandoverOtp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await claimsService.regenerateClaimHandoverOtp(
+      req.params.claimId,
+      req.user
+    );
+
+    sendResponse(res, {
+      statusCode: StatusCodes.OK,
+      success: true,
+      message: "New handover OTP generated.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const claimsController = {
   createClaim,
   getClaim,
   updateClaimStatus,
   getMyClaim,
-  verifyClaimHandover
+  verifyClaimHandover,
+  regenerateClaimHandoverOtp,
 };

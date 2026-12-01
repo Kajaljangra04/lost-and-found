@@ -190,6 +190,7 @@ router.put(
 );
 
 router.post("/claims/:claimId/verify-handover", auth(), claimsController.verifyClaimHandover);
+router.post("/claims/:claimId/regenerate-handover", auth(), claimsController.regenerateClaimHandoverOtp);
 ///////////////////////////////////////////////////lost item//////////////////////////////////////////////
 
 // lost item mark as found

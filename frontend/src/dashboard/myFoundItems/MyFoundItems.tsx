@@ -5,6 +5,7 @@ import {
   useEditMyFoundItemMutation,
   useGetMyFoundItemQuery,
   useVerifyClaimHandoverMutation,
+  useRegenerateClaimHandoverMutation,
 } from "../../redux/api/api";
 import { useState } from "react";
 import type { FoundItemClaim } from "../../types/types";
@@ -47,6 +48,20 @@ const MyFoundItems = () => {
   const [deleteMyFoundItem] = useDeleteMyFoundItemMutation();
   const [verifyClaimHandover, { isLoading: isVerifyingHandover }] =
     useVerifyClaimHandoverMutation();
+  const [regenerateClaimHandover, { isLoading: isRegeneratingHandover }] =
+    useRegenerateClaimHandoverMutation();
+
+  const handleRegenerateHandover = async (claimId: string) => {
+    try {
+      await regenerateClaimHandover(claimId).unwrap();
+      toastNotify({ message: "New 6-digit handover OTP generated.", status: true });
+    } catch (error: any) {
+      toastNotify({
+        message: error?.data?.message || "Could not regenerate handover code.",
+        status: false,
+      });
+    }
+  };
   const [otpByClaim, setOtpByClaim] = useState<Record<string, string>>({});
 
   const handleVerifyHandover = async (claimId: string) => {
@@ -288,6 +303,84 @@ const MyFoundItems = () => {
           );
         })()}
 
+        {/* Top Handover OTP Banner */}
+        {(() => {
+          const approvedClaims = (myFoundItems?.data || []).flatMap((item: MyFoundItem) =>
+            (item.claim || [])
+              .filter((c) => c.status === "APPROVED" && !c.handover?.receivedAt)
+              .map((claim) => ({ item, claim }))
+          );
+          if (!approvedClaims.length) return null;
+          return (
+            <div className="mb-8 rounded-2xl border border-accent/40 bg-accent/10 p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-base font-bold text-ink">
+                  Handover OTP Verification ({approvedClaims.length})
+                </h2>
+                <span className="badge badge-accent">Awaiting Handover</span>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {approvedClaims.map(({ item, claim }) => {
+                  const isActive =
+                    claim.handover?.expiresAt &&
+                    new Date(claim.handover.expiresAt) > new Date();
+                  return (
+                    <div
+                      key={claim.id}
+                      className="rounded-xl border border-line bg-surface-2 p-4"
+                    >
+                      <p className="font-semibold text-ink">{item.foundItemName}</p>
+                      <p className="mb-3 text-xs text-ink-mute">
+                        Claimant: {claim.user?.username || "Claimant"}
+                        {isActive
+                          ? ` · Expires ${new Date(claim.handover!.expiresAt!).toLocaleTimeString()}`
+                          : " · OTP expired or not generated"}
+                      </p>
+                      {isActive ? (
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input
+                            aria-label="Top claim handover OTP"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={otpByClaim[claim.id] || ""}
+                            onChange={(e) =>
+                              setOtpByClaim((previous) => ({
+                                ...previous,
+                                [claim.id]: e.target.value.replace(/\D/g, "").slice(0, 6),
+                              }))
+                            }
+                            placeholder="Enter 6-digit OTP"
+                            className="field flex-1"
+                          />
+                          <button
+                            type="button"
+                            disabled={
+                              isVerifyingHandover || (otpByClaim[claim.id] || "").length !== 6
+                            }
+                            onClick={() => handleVerifyHandover(claim.id)}
+                            className="btn btn-primary btn-sm whitespace-nowrap"
+                          >
+                            {isVerifyingHandover ? "Verifying..." : "Verify handover"}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isRegeneratingHandover}
+                          onClick={() => handleRegenerateHandover(claim.id)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          {isRegeneratingHandover ? "Generating..." : "Regenerate OTP"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Table */}
         {myFoundItems?.data?.length === 0 ? (
           <div className="py-16 text-center">
@@ -413,11 +506,7 @@ const MyFoundItems = () => {
                             </p>
                             {claim.handover?.receivedAt ? (
                               <span className="badge badge-ok">Item successfully returned</span>
-                            ) : !claim.handover ? (
-                              <span className="text-xs text-ink-mute">
-                                Handover record unavailable. Contact support.
-                              </span>
-                            ) : claim.handover.expiresAt &&
+                            ) : claim.handover?.expiresAt &&
                               new Date(claim.handover.expiresAt) > new Date() ? (
                               <>
                                 <p className="mb-2 text-xs text-ink-mute">
@@ -447,9 +536,19 @@ const MyFoundItems = () => {
                                 </button>
                               </>
                             ) : (
-                              <span className="text-xs text-ink-mute">
-                                Code expired or unavailable. Contact support.
-                              </span>
+                              <div className="space-y-2">
+                                <p className="text-xs text-ink-mute">
+                                  Code expired or unavailable.
+                                </p>
+                                <button
+                                  type="button"
+                                  disabled={isRegeneratingHandover}
+                                  onClick={() => handleRegenerateHandover(claim.id)}
+                                  className="btn btn-outline btn-sm w-full"
+                                >
+                                  {isRegeneratingHandover ? "Generating..." : "Regenerate OTP"}
+                                </button>
+                              </div>
                             )}
                           </div>
                         ))}

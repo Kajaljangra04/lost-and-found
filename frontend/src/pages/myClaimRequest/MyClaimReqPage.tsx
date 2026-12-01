@@ -17,7 +17,7 @@ import {
 import "react-toastify/dist/ReactToastify.css";
 
 const MyClaimReqPage = () => {
-  const { data: myClaims, isLoading } = useMyClaimsQuery({});
+  const { data: myClaims, isLoading } = useMyClaimsQuery({}, { pollingInterval: 5000, refetchOnFocus: true });
   const [regenerateClaimHandover, { isLoading: isRegeneratingHandover }] =
     useRegenerateClaimHandoverMutation();
 

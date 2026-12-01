@@ -69,3 +69,5 @@ server/test-db-create-user.js
 
 # Temporary OTP implementation backups
 *.otp-backup
+
+server/test-accounts.csv

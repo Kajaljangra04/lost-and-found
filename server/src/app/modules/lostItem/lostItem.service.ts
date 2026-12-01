@@ -102,7 +102,8 @@ const createLostItem = async (userId: string, item: any) => {
 const getLostItem = async () => {
   const result = await prisma.lostItem.findMany({
     where: {
-      isDeleted: false, 
+      isDeleted: false,
+      isSample: false,
     },
     include: {
       user: {
@@ -124,7 +125,8 @@ const getSingleLostItem = async (singleId: string) => {
   const result = await prisma.lostItem.findFirst({
     where: {
       id: singleId,
-      isDeleted: false, // Only get non-deleted items
+      isDeleted: false,
+      isSample: false,
     },
     include: {
       user: {

@@ -33,6 +33,8 @@ import {
   forgotPasswordLimiter,
   verifyResetOtpLimiter,
   resetPasswordLimiter,
+  matchApprovalOtpLimiter,
+  confirmMatchApprovalLimiter,
 } from "../midddlewares/rateLimiters";
 
 const router = express.Router();
@@ -186,6 +188,8 @@ router.put(
   adminAuth,
   claimsController.updateClaimStatus
 );
+
+router.post("/claims/:claimId/verify-handover", auth(), claimsController.verifyClaimHandover);
 ///////////////////////////////////////////////////lost item//////////////////////////////////////////////
 
 // lost item mark as found
@@ -237,6 +241,15 @@ router.post(
   aiSearchController.aiSearch
 );
 
+// Admin-only AI search for synthetic sample reports
+router.post(
+  "/ai-search/samples",
+  auth(),
+  adminAuth,
+  validateRequest(aiSearchValidation.aiSearchSchema),
+  aiSearchController.aiSearchSamples
+);
+
 // recent activity (admin dashboard feed)
 router.get("/recent-activity", auth(), adminAuth, recentActivity);
 
@@ -246,7 +259,8 @@ router.get("/ai-matches", auth(), aiMatchesController.getMyMatches);
 router.get("/ai-matches/lost/:id", auth(), aiMatchesController.aiMatches);
 router.get("/ai-matches/found/:id", auth(), aiMatchesController.aiMatchesForFound);
 router.get("/ai-matches/:matchId/challenge", auth(), aiMatchesController.getChallenge);
-router.post("/ai-matches/:matchId/verify", auth(), aiMatchesController.verifyOwnership);
+router.post("/ai-matches/:matchId/verify", matchApprovalOtpLimiter, auth(), aiMatchesController.verifyOwnership);
+router.post("/ai-matches/:matchId/approve", confirmMatchApprovalLimiter, auth(), aiMatchesController.approveMatch);
 router.post("/ai-matches/:matchId/handover", startHandoverLimiter, auth(), aiMatchesController.startHandover);
 router.post("/ai-matches/:matchId/received", confirmHandoverLimiter, auth(), aiMatchesController.confirmHandover);
 
@@ -272,10 +286,26 @@ router.get("/recovered-items", async (_req, res) => {
 // Public aggregate counts; no user or contact data is returned.
 router.get("/public/stats", async (_req, res) => {
   const [lost, found, matches, received] = await Promise.all([
-    prisma.lostItem.count({ where: { isDeleted: false, isFound: false } }),
-    prisma.foundItem.count({ where: { isDeleted: false, isClaimed: false } }),
-    prisma.matchCandidate.count({ where: { status: "POTENTIAL_MATCH" } }),
-    prisma.matchCandidate.count({ where: { status: "RECEIVED" } }),
+    prisma.lostItem.count({
+      where: { isDeleted: false, isFound: false, isSample: false },
+    }),
+    prisma.foundItem.count({
+      where: { isDeleted: false, isClaimed: false, isSample: false },
+    }),
+    prisma.matchCandidate.count({
+      where: {
+        status: "POTENTIAL_MATCH",
+        lostItem: { is: { isSample: false } },
+        foundItem: { is: { isSample: false } },
+      },
+    }),
+    prisma.matchCandidate.count({
+      where: {
+        status: "RECEIVED",
+        lostItem: { is: { isSample: false } },
+        foundItem: { is: { isSample: false } },
+      },
+    }),
   ]);
   res.json({ success: true, data: { lost, found, matches, received } });
 });

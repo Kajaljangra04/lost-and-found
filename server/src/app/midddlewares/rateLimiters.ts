@@ -69,3 +69,16 @@ export const resetPasswordLimiter = createLimiter(
   10,
   "Too many password reset attempts. Please try again after 15 minutes."
 );
+
+
+export const matchApprovalOtpLimiter = createLimiter(
+  15 * 60 * 1000,
+  5,
+  "Too many match approval code requests. Please try again after 15 minutes."
+);
+
+export const confirmMatchApprovalLimiter = createLimiter(
+  15 * 60 * 1000,
+  10,
+  "Too many match approval verification attempts. Please try again after 15 minutes."
+);

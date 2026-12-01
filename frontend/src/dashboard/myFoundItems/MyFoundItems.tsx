@@ -4,8 +4,10 @@ import {
   useDeleteMyFoundItemMutation,
   useEditMyFoundItemMutation,
   useGetMyFoundItemQuery,
+  useVerifyClaimHandoverMutation,
 } from "../../redux/api/api";
 import { useState } from "react";
+import type { FoundItemClaim } from "../../types/types";
 import { useForm } from "react-hook-form";
 import toastNotify from "../../components/modal/toastNotify";
 import QueryErrorBanner from "../../components/QueryErrorBanner";
@@ -29,6 +31,7 @@ type MyFoundItem = {
   date?: string;
   categoryId?: string;
   isClaimed?: boolean;
+  claim?: FoundItemClaim[];
 };
 
 type EditFoundItemForm = {
@@ -42,6 +45,33 @@ type EditFoundItemForm = {
 const MyFoundItems = () => {
   const { data: myFoundItems, isLoading, error } = useGetMyFoundItemQuery({});
   const [deleteMyFoundItem] = useDeleteMyFoundItemMutation();
+  const [verifyClaimHandover, { isLoading: isVerifyingHandover }] =
+    useVerifyClaimHandoverMutation();
+  const [otpByClaim, setOtpByClaim] = useState<Record<string, string>>({});
+
+  const handleVerifyHandover = async (claimId: string) => {
+    const otp = otpByClaim[claimId] || "";
+
+    if (!/^\d{6}$/.test(otp)) {
+      toastNotify({ message: "Enter a valid six-digit code.", status: false });
+      return;
+    }
+
+    try {
+      const result = await verifyClaimHandover({ claimId, otp }).unwrap();
+      if (result?.statusCode === 200 || result?.status === "RECEIVED") {
+        toastNotify({ message: "Handover verified successfully.", status: true });
+        setOtpByClaim((previous) => ({ ...previous, [claimId]: "" }));
+      } else {
+        toastNotify({ message: result?.message || "Verification failed.", status: false });
+      }
+    } catch (error: any) {
+      toastNotify({
+        message: error?.data?.message || "Could not verify the handover code.",
+        status: false,
+      });
+    }
+  };
   const [isOpen, setIsOpen] = useState(false);
   const [currentItem, setCurrentItem] = useState<MyFoundItem | null>(null);
   const [currId, setCurrId] = useState<string | undefined>(undefined);
@@ -307,6 +337,56 @@ const MyFoundItems = () => {
                             <FaTrash />
                           </button>
                         </div>
+
+                        {myFoundItem.claim?.map((claim) => (
+                          <div key={claim.id} className="mt-4 min-w-64 rounded-xl border border-line bg-surface-2 p-3">
+                            <p className="mb-2 text-sm font-semibold text-ink">
+                              {claim.handover?.receivedAt
+                                ? "Handover completed"
+                                : "Approved claim"} · {claim.user?.username || "Claimant"}
+                            </p>
+                            {claim.handover?.receivedAt ? (
+                              <span className="badge badge-ok">Item successfully returned</span>
+                            ) : !claim.handover ? (
+                              <span className="text-xs text-ink-mute">
+                                Handover record unavailable. Contact support.
+                              </span>
+                            ) : claim.handover.expiresAt &&
+                              new Date(claim.handover.expiresAt) > new Date() ? (
+                              <>
+                                <p className="mb-2 text-xs text-ink-mute">
+                                  Ask the claimant for their six-digit code during the physical handover.
+                                </p>
+                                <input
+                                  aria-label="Claim handover OTP"
+                                  inputMode="numeric"
+                                  maxLength={6}
+                                  value={otpByClaim[claim.id] || ""}
+                                  onChange={(e) =>
+                                    setOtpByClaim((previous) => ({
+                                      ...previous,
+                                      [claim.id]: e.target.value.replace(/\D/g, "").slice(0, 6),
+                                    }))
+                                  }
+                                  placeholder="Enter 6-digit OTP"
+                                  className="field mb-2"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isVerifyingHandover || (otpByClaim[claim.id] || "").length !== 6}
+                                  onClick={() => handleVerifyHandover(claim.id)}
+                                  className="btn btn-primary btn-sm w-full"
+                                >
+                                  {isVerifyingHandover ? "Verifying..." : "Verify handover"}
+                                </button>
+                              </>
+                            ) : (
+                              <span className="text-xs text-ink-mute">
+                                Code expired or unavailable. Contact support.
+                              </span>
+                            )}
+                          </div>
+                        ))}
                       </td>
                     </tr>
                   ))}

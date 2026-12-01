@@ -126,6 +126,8 @@ const ClaimsManagement = () => {
       case "PENDING":
         return "border-warn/30 bg-warn/10 text-amber-300";
       case "APPROVED":
+        return "border-warn/30 bg-warn/10 text-amber-300";
+      case "RECEIVED":
         return "border-ok/30 bg-ok/10 text-emerald-300";
       case "REJECTED":
         return "border-bad/30 bg-bad/10 text-rose-300";
@@ -133,6 +135,9 @@ const ClaimsManagement = () => {
         return "border-line-strong bg-white/5 text-ink-dim";
     }
   };
+
+  const getStatusLabel = (status: string) =>
+    status === "APPROVED" ? "AWAITING HANDOVER" : status;
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return "—";
@@ -213,7 +218,7 @@ const ClaimsManagement = () => {
         <div className="card card-hover p-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-ink-mute">Approved</p>
+              <p className="text-sm text-ink-mute">Awaiting Handover</p>
               <p className="text-2xl font-bold tabular-nums text-ink">
                 {
                   claims.filter((claim) => claim.status === "APPROVED")
@@ -270,7 +275,8 @@ const ClaimsManagement = () => {
               >
                 <option value="ALL">All Status</option>
                 <option value="PENDING">Pending</option>
-                <option value="APPROVED">Approved</option>
+                <option value="APPROVED">Awaiting Handover</option>
+                <option value="RECEIVED">Received</option>
                 <option value="REJECTED">Rejected</option>
               </select>
             </div>
@@ -369,7 +375,10 @@ const ClaimsManagement = () => {
                         PENDING
                       </option>
                       <option value="APPROVED" className="bg-surface-3 text-ink">
-                        APPROVED
+                        AWAITING HANDOVER
+                      </option>
+                      <option value="RECEIVED" className="bg-surface-3 text-ink">
+                        RECEIVED
                       </option>
                       <option value="REJECTED" className="bg-surface-3 text-ink">
                         REJECTED
@@ -434,7 +443,7 @@ const ClaimsManagement = () => {
                           selectedClaim.status
                         )}`}
                       >
-                        {selectedClaim.status}
+                        {getStatusLabel(selectedClaim.status)}
                       </span>
                     </span>
                     <span className="text-sm text-ink-mute">
@@ -444,7 +453,7 @@ const ClaimsManagement = () => {
                           newStatus
                         )}`}
                       >
-                        {newStatus}
+                        {getStatusLabel(newStatus)}
                       </span>
                     </span>
                   </div>

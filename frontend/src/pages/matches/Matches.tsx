@@ -3,6 +3,7 @@ import {
   useGetMyMatchesQuery,
   useLazyGetOwnershipChallengeQuery,
   useVerifyOwnershipMutation,
+  useApproveMatchMutation,
   useStartHandoverMutation,
   useConfirmHandoverMutation,
 } from "../../redux/api/api";
@@ -74,6 +75,8 @@ export default function Matches() {
     useLazyGetOwnershipChallengeQuery();
   const [verifyOwnership, { isLoading: verifying }] =
     useVerifyOwnershipMutation();
+  const [approveMatch, { isLoading: approvingMatch }] =
+    useApproveMatchMutation();
   const [startHandover, { isLoading: startingHandover }] =
     useStartHandoverMutation();
   const [confirmHandover, { isLoading: confirming }] =
@@ -87,6 +90,7 @@ export default function Matches() {
   } | null>(null);
   const [answers, setAnswers] = useState(["", "", ""]);
   const [otp, setOtp] = useState("");
+  const [approvalOtp, setApprovalOtp] = useState("");
 
   const candidates: Candidate[] = data?.data?.candidates || [];
   const counts = data?.data?.counts || {
@@ -146,17 +150,38 @@ export default function Matches() {
         answers,
       }).unwrap();
 
-      toast.success("Ownership verified successfully.");
+      toast.success(
+        "Ownership answers verified. An approval code has been sent to the reporter."
+      );
       setChallenge(null);
+      setAnswers(["", "", ""]);
+      refetch();
     } catch (error: any) {
       toast.error(error?.data?.message || "Verification failed.");
+    }
+  };
+
+  const submitApprovalOtp = async (
+    event: FormEvent,
+    matchId: string
+  ) => {
+    event.preventDefault();
+
+    try {
+      await approveMatch({ matchId, otp: approvalOtp }).unwrap();
+      toast.success("Match approved. Ownership is now verified.");
+      setApprovalOtp("");
+      refetch();
+    } catch (error: any) {
+      toast.error(error?.data?.message || "Invalid reporter approval code.");
     }
   };
 
   const requestHandover = async (matchId: string) => {
     try {
       await startHandover(matchId).unwrap();
-      toast.success("Handover code sent to the item reporter.");
+      toast.success("Submission marked done. The handover OTP has been sent to the claimant's registered email.");
+      await refetch();
     } catch (error: any) {
       toast.error(error?.data?.message || "Could not initiate handover.");
     }
@@ -167,8 +192,9 @@ export default function Matches() {
 
     try {
       await confirmHandover({ matchId, otp }).unwrap();
-      toast.success("Receipt confirmed successfully.");
+      toast.success("Handover confirmed. The item is now marked as received.");
       setOtp("");
+      await refetch();
     } catch (error: any) {
       toast.error(error?.data?.message || "Invalid handover code.");
     }
@@ -390,13 +416,53 @@ export default function Matches() {
                       </button>
                     )}
 
+                  {!finderOwnsItem && candidate.lostItem.isMine &&
+                    status === "VERIFICATION_PENDING" && (
+                      <form
+                        onSubmit={(event) => submitApprovalOtp(event, candidate.id)}
+                        className="w-full rounded-xl border border-accent/25 bg-accent/[0.04] p-4"
+                      >
+                        <h4 className="font-bold text-ink">
+                          Approve ownership claim
+                        </h4>
+                        <p className="mb-3 mt-1 text-xs leading-5 text-ink-dim">
+                          The finder has passed the ownership questions. Enter
+                          the six-digit code sent to your registered email to
+                          approve this match.
+                        </p>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input
+                            className="field max-w-xs text-center tracking-[.3em]"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            value={approvalOtp}
+                            onChange={(event) =>
+                              setApprovalOtp(
+                                event.target.value.replace(/\D/g, "").slice(0, 6)
+                              )
+                            }
+                            placeholder="000000"
+                            required
+                          />
+                          <button
+                            className="btn btn-brand"
+                            type="submit"
+                            disabled={approvingMatch || approvalOtp.length !== 6}
+                          >
+                            {approvingMatch ? "Approving..." : "Approve match"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
                   {finderOwnsItem && status === "MATCHED" && (
                     <button
                       className="btn btn-brand"
                       disabled={startingHandover}
                       onClick={() => requestHandover(candidate.id)}
                     >
-                      Send handover code
+                      Submission Done
                     </button>
                   )}
 
@@ -407,7 +473,7 @@ export default function Matches() {
                         disabled={startingHandover}
                         onClick={() => requestHandover(candidate.id)}
                       >
-                        Resend handover code
+                        Resend OTP
                       </button>
                       <form
                         onSubmit={(event) => submitOtp(event, candidate.id)}
@@ -429,7 +495,7 @@ export default function Matches() {
                           type="submit"
                           disabled={confirming || otp.length !== 6}
                         >
-                          {confirming ? "Confirming..." : "Confirm received"}
+                          {confirming ? "Confirming..." : "Confirm handover"}
                         </button>
                       </form>
                     </>

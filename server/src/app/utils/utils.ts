@@ -37,7 +37,8 @@ const calculateMeta = async (data: any) => {
   const res = (await prisma.foundItem.findMany({
     where: {
       isDeleted: false,
-      isClaimed: false, 
+      isClaimed: false,
+      isSample: false,
     }
   })).length;
 

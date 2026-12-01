@@ -46,7 +46,8 @@ const getFoundItem = async (data: TFilter) => {
 
   const whereConditions: Prisma.FoundItemWhereInput = {
     isDeleted: false,
-    isClaimed: false, 
+    isClaimed: false,
+    isSample: false,
   };
 
   if (foundItemName) {
@@ -88,7 +89,8 @@ const getSingleFoundItem = async (id: string) => {
   const result = await prisma.foundItem.findFirst({
     where: {
       id,
-      isDeleted: false, // Only get non-deleted items
+      isDeleted: false,
+      isSample: false,
     },
     include: {
       user: {
@@ -123,6 +125,26 @@ const getMyFoundItem = async (user: JwtPayload) => {
         },
       },
       category: true,
+      claim: {
+        where: {
+          status: { in: ["APPROVED", "RECEIVED"] },
+          isDeleted: false,
+        },
+        select: {
+          id: true,
+          status: true,
+          user: {
+            select: { username: true },
+          },
+          handover: {
+            select: {
+              expiresAt: true,
+              verifiedAt: true,
+              receivedAt: true,
+            },
+          },
+        },
+      },
     },
   });
   return result;

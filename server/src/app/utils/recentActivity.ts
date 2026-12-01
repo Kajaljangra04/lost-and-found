@@ -19,24 +19,31 @@ export const recentActivity = async (req: Request, res: Response) => {
 
     const [foundItems, lostItems, claims, matches] = await Promise.all([
       prisma.foundItem.findMany({
-        where: { isDeleted: false },
+        where: { isDeleted: false, isSample: false },
         orderBy: { createdAt: "desc" },
         take: limit,
         include: { user: { select: { name: true, username: true } } },
       }),
       prisma.lostItem.findMany({
-        where: { isDeleted: false },
+        where: { isDeleted: false, isSample: false },
         orderBy: { createdAt: "desc" },
         take: limit,
         include: { user: { select: { name: true, username: true } } },
       }),
       prisma.claim.findMany({
-        where: { isDeleted: false },
+        where: {
+          isDeleted: false,
+          foundItem: { is: { isSample: false } },
+        },
         orderBy: { createdAt: "desc" },
         take: limit,
         include: { foundItem: { select: { foundItemName: true } } },
       }),
       prisma.matchCandidate.findMany({
+        where: {
+          lostItem: { is: { isSample: false } },
+          foundItem: { is: { isSample: false } },
+        },
         orderBy: { updatedAt: "desc" },
         take: limit,
         include: {

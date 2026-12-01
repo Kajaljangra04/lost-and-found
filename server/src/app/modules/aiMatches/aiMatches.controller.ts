@@ -205,82 +205,357 @@ const verifyOwnership = async (req: Request, res: Response) => {
   try {
     const candidate = await prisma.matchCandidate.findUnique({
       where: { id: req.params.matchId },
-      include: { foundItem: true, lostItem: true },
+      include: {
+        foundItem: true,
+        lostItem: {
+          include: {
+            user: { select: { email: true } },
+          },
+        },
+        approvalOtp: true,
+      },
     });
-    if (!candidate) return res.status(404).json({ success: false, message: "Match not found." });
-    if (candidate.foundItem.userId !== req.user.id) {
-      return res.status(403).json({ success: false, message: "Only the finder can submit ownership verification." });
-    }
-    if (!["POTENTIAL_MATCH", "VERIFICATION_PENDING"].includes(candidate.status)) {
-      return res.status(409).json({ success: false, message: "This match is not awaiting ownership verification." });
-    }
-    if (!Array.isArray(req.body.answers) || req.body.answers.length !== 3 ||
-        req.body.answers.some((answer: unknown) => typeof answer !== "string" || !answer.trim())) {
-      return res.status(400).json({ success: false, message: "Submit all three ownership answers." });
-    }
-    const secret = await prisma.ownershipSecret.findUnique({ where: { lostItemId: candidate.lostItemId } });
-    if (!secret) return res.status(404).json({ success: false, message: "Ownership questions are unavailable." });
-    if (secret.lockedUntil && secret.lockedUntil > new Date()) {
-      return res.status(429).json({ success: false, message: "Verification is temporarily locked." });
+
+    if (!candidate) {
+      return res.status(404).json({ success: false, message: "Match not found." });
     }
 
-    const hashes = [secret.answerHash1, secret.answerHash2, secret.answerHash3];
-    const checks = await Promise.all(req.body.answers.map((answer: string, index: number) =>
-      bcrypt.compare(answer.trim().toLowerCase(), hashes[index])
-    ));
+    if (candidate.foundItem.userId !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the finder can submit ownership verification.",
+      });
+    }
+
+    if (!["POTENTIAL_MATCH", "VERIFICATION_PENDING"].includes(candidate.status)) {
+      return res.status(409).json({
+        success: false,
+        message: "This match is not awaiting ownership verification.",
+      });
+    }
+
+    if (
+      !Array.isArray(req.body.answers) ||
+      req.body.answers.length !== 3 ||
+      req.body.answers.some(
+        (answer: unknown) => typeof answer !== "string" || !answer.trim()
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Submit all three ownership answers.",
+      });
+    }
+
+    const secret = await prisma.ownershipSecret.findUnique({
+      where: { lostItemId: candidate.lostItemId },
+    });
+
+    if (!secret) {
+      return res.status(404).json({
+        success: false,
+        message: "Ownership questions are unavailable.",
+      });
+    }
+
+    if (secret.lockedUntil && secret.lockedUntil > new Date()) {
+      return res.status(429).json({
+        success: false,
+        message: "Verification is temporarily locked.",
+      });
+    }
+
+    const hashes = [
+      secret.answerHash1,
+      secret.answerHash2,
+      secret.answerHash3,
+    ];
+
+    const checks = await Promise.all(
+      req.body.answers.map((answer: string, index: number) =>
+        bcrypt.compare(answer.trim().toLowerCase(), hashes[index])
+      )
+    );
+
     if (!checks.every(Boolean)) {
       const attempts = secret.verificationAttempts + 1;
+
       await prisma.ownershipSecret.update({
         where: { id: secret.id },
         data: {
           verificationAttempts: attempts >= 5 ? 0 : attempts,
-          lockedUntil: attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
+          lockedUntil:
+            attempts >= 5
+              ? new Date(Date.now() + 15 * 60 * 1000)
+              : null,
         },
       });
+
       return res.status(400).json({
         success: false,
-        message: attempts >= 5 ? "Too many incorrect attempts. Verification is locked for 15 minutes." : "One or more answers did not match. Please try again.",
+        message:
+          attempts >= 5
+            ? "Too many incorrect attempts. Verification is locked for 15 minutes."
+            : "One or more answers did not match. Please try again.",
       });
     }
 
+    if (candidate.approvalOtp && !candidate.approvalOtp.verifiedAt) {
+      const elapsed = Date.now() - candidate.approvalOtp.sentAt.getTime();
+
+      if (elapsed < 60_000) {
+        return res.status(429).json({
+          success: false,
+          message: "An approval code was sent recently. Wait one minute before requesting another.",
+        });
+      }
+    }
+
+    const reporterEmail = candidate.lostItem.user.email;
+
+    if (!reporterEmail) {
+      return res.status(400).json({
+        success: false,
+        message: "The original reporter does not have a registered email address.",
+      });
+    }
+
+    const otp = String(randomInt(100000, 1000000));
+    const otpHash = await bcrypt.hash(otp, 12);
+    const expiry = new Date(Date.now() + 10 * 60 * 1000);
+    const sentAt = new Date();
+
     await prisma.$transaction([
+      prisma.matchApprovalOtp.upsert({
+        where: { matchCandidateId: candidate.id },
+        create: {
+          matchCandidateId: candidate.id,
+          otpHash,
+          expiresAt: expiry,
+          attempts: 0,
+          sentAt,
+        },
+        update: {
+          otpHash,
+          expiresAt: expiry,
+          attempts: 0,
+          sentAt,
+          verifiedAt: null,
+        },
+      }),
       prisma.matchCandidate.update({
         where: { id: candidate.id },
+        data: { status: "VERIFICATION_PENDING" },
+      }),
+      prisma.lostItem.update({
+        where: { id: candidate.lostItemId },
+        data: { status: "VERIFICATION_PENDING" },
+      }),
+      prisma.foundItem.update({
+        where: { id: candidate.foundItemId },
+        data: { status: "VERIFICATION_PENDING" },
+      }),
+    ]);
+
+    let deliveryMode: string;
+
+    try {
+      deliveryMode = await deliverOtp({
+        to: reporterEmail,
+        otp,
+        subject: "Findora: approve a potential item match",
+        html: `
+          <p>A finder has successfully answered the private ownership questions for your reported item <strong>${candidate.lostItem.lostItemName}</strong>.</p>
+          <p>Your six-digit approval code is <strong>${otp}</strong>.</p>
+          <p>Enter this code in Findora to approve the match. It expires in 10 minutes.</p>
+          <p>If you did not expect this request, do not share the code with anyone.</p>
+        `,
+      });
+    } catch (deliveryError) {
+      await prisma.matchApprovalOtp.deleteMany({
+        where: {
+          matchCandidateId: candidate.id,
+          otpHash,
+          verifiedAt: null,
+        },
+      });
+
+      console.error("Reporter approval email delivery failed:", deliveryError);
+
+      return res.status(502).json({
+        success: false,
+        message: "The approval email could not be delivered. Please try again later.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message:
+        deliveryMode === "TEST"
+          ? "Ownership answers verified. A reporter approval test code has been issued."
+          : "Ownership answers verified. An approval code has been emailed to the original reporter.",
+      data: {
+        status: "VERIFICATION_PENDING",
+        reporterApprovalRequired: true,
+        expiresInSeconds: 600,
+      },
+    });
+  } catch (error) {
+    console.error("Ownership verification failed:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Ownership verification failed.",
+    });
+  }
+};
+
+const approveMatch = async (req: Request, res: Response) => {
+  try {
+    const candidate = await prisma.matchCandidate.findUnique({
+      where: { id: req.params.matchId },
+      include: {
+        lostItem: true,
+        foundItem: true,
+        approvalOtp: true,
+      },
+    });
+
+    if (!candidate) {
+      return res.status(404).json({ success: false, message: "Match not found." });
+    }
+
+    if (candidate.lostItem.userId !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the original reporter can approve this match.",
+      });
+    }
+
+    if (candidate.status !== "VERIFICATION_PENDING") {
+      return res.status(409).json({
+        success: false,
+        message: "This match is not awaiting reporter approval.",
+      });
+    }
+
+    const approvalOtp = candidate.approvalOtp;
+
+    if (!approvalOtp || approvalOtp.verifiedAt) {
+      return res.status(400).json({
+        success: false,
+        message: "No active reporter approval code exists.",
+      });
+    }
+
+    if (approvalOtp.expiresAt < new Date()) {
+      return res.status(410).json({
+        success: false,
+        message: "The approval code has expired. Ask the finder to request a new code.",
+      });
+    }
+
+    if (approvalOtp.attempts >= 5) {
+      return res.status(429).json({
+        success: false,
+        message: "Too many incorrect approval attempts. Ask the finder to request a new code.",
+      });
+    }
+
+    const code = String(req.body.otp || "").trim();
+
+    if (!/^\d{6}$/.test(code) || !(await bcrypt.compare(code, approvalOtp.otpHash))) {
+      await prisma.matchApprovalOtp.update({
+        where: { id: approvalOtp.id },
+        data: { attempts: { increment: 1 } },
+      });
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reporter approval code.",
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.matchCandidate.updateMany({
+        where: {
+          id: candidate.id,
+          status: "VERIFICATION_PENDING",
+        },
         data: { status: "MATCHED" },
-      }),
-      prisma.lostItem.update({ where: { id: candidate.lostItemId }, data: { status: "MATCHED" } }),
-      prisma.foundItem.update({ where: { id: candidate.foundItemId }, data: { status: "MATCHED" } }),
-      prisma.matchCandidate.updateMany({
-        where: { lostItemId: candidate.lostItemId, id: { not: candidate.id }, status: { in: ["POTENTIAL_MATCH", "VERIFICATION_PENDING"] } },
+      });
+
+      if (claimed.count !== 1) {
+        throw new Error("MATCH_STATUS_CHANGED");
+      }
+
+      await tx.matchApprovalOtp.update({
+        where: { id: approvalOtp.id },
+        data: { verifiedAt: new Date() },
+      });
+
+      await tx.lostItem.update({
+        where: { id: candidate.lostItemId },
+        data: { status: "MATCHED" },
+      });
+
+      await tx.foundItem.update({
+        where: { id: candidate.foundItemId },
+        data: { status: "MATCHED" },
+      });
+
+      await tx.matchCandidate.updateMany({
+        where: {
+          lostItemId: candidate.lostItemId,
+          id: { not: candidate.id },
+          status: { in: ["POTENTIAL_MATCH", "VERIFICATION_PENDING"] },
+        },
         data: { status: "REJECTED" },
-      }),
-      prisma.ownershipSecret.update({
-        where: { id: secret.id },
+      });
+
+      await tx.ownershipSecret.updateMany({
+        where: { lostItemId: candidate.lostItemId },
         data: { verificationAttempts: 0, lockedUntil: null },
-      }),
-      prisma.notification.create({
+      });
+
+      await tx.notification.create({
         data: {
           userId: candidate.lostItem.userId,
           title: "Your item has been verified",
-          message: `The finder passed the private ownership check for "${candidate.lostItem.lostItemName}". Arrange a safe handover.`,
+          message: `The finder passed the private ownership check for "${candidate.lostItem.lostItemName}". You approved the match. Arrange a safe handover.`,
           type: "MATCHED",
           metadata: { matchId: candidate.id },
         },
-      }),
-      prisma.notification.create({
+      });
+
+      await tx.notification.create({
         data: {
           userId: candidate.foundItem.userId,
-          title: "Ownership verified",
-          message: `The private ownership check for "${candidate.foundItem.foundItemName}" passed. You can now arrange a handover.`,
+          title: "Reporter approved the match",
+          message: `The reporter approved the match for "${candidate.foundItem.foundItemName}". You can now arrange a handover.`,
           type: "MATCHED",
           metadata: { matchId: candidate.id },
         },
-      }),
-    ]);
-    return res.json({ success: true, message: "Ownership verified. The item is matched and ready for handover.", data: { status: "MATCHED" } });
+      });
+    });
+
+    return res.json({
+      success: true,
+      message: "Reporter approval successful. The item is matched and ready for handover.",
+      data: { status: "MATCHED" },
+    });
   } catch (error) {
-    console.error("Ownership verification failed:", error);
-    return res.status(500).json({ success: false, message: "Ownership verification failed." });
+    if (error instanceof Error && error.message === "MATCH_STATUS_CHANGED") {
+      return res.status(409).json({
+        success: false,
+        message: "This match has already been processed or is no longer awaiting approval.",
+      });
+    }
+
+    console.error("Reporter match approval failed:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Could not approve this match.",
+    });
   }
 };
 
@@ -289,7 +564,17 @@ const startHandover = async (req: Request, res: Response) => {
     const candidate = await prisma.matchCandidate.findUnique({
       where: { id: req.params.matchId },
       include: {
-        lostItem: { include: { user: { select: { email: true, name: true } } } },
+        lostItem: {
+          include: {
+            user: {
+              select: {
+                email: true,
+                name: true,
+                emailVerified: true,
+              },
+            },
+          },
+        },
         foundItem: { include: { user: { select: { id: true } } } },
         handover: true,
       },
@@ -297,6 +582,13 @@ const startHandover = async (req: Request, res: Response) => {
     if (!candidate) return res.status(404).json({ success: false, message: "Match not found." });
     if (candidate.foundItem.user.id !== req.user.id) return res.status(403).json({ success: false, message: "Only the finder can initiate handover." });
     if (!["MATCHED", "HANDOVER_PENDING"].includes(candidate.status)) return res.status(409).json({ success: false, message: "Ownership must be verified before handover." });
+    if (!candidate.lostItem.user.email || !candidate.lostItem.user.emailVerified) {
+      return res.status(409).json({
+        success: false,
+        message: "The claimant must have a registered, verified email address before handover.",
+      });
+    }
+
     if (candidate.status === "HANDOVER_PENDING" && candidate.handover && Date.now() - candidate.handover.sentAt.getTime() < 60_000) {
       return res.status(429).json({ success: false, message: "A handover code was sent recently. Wait one minute before requesting another." });
     }
@@ -380,4 +672,4 @@ const confirmHandover = async (req: Request, res: Response) => {
   }
 };
 
-export const aiMatchesController = { aiMatches, aiMatchesForFound, getMyMatches, getChallenge, verifyOwnership, startHandover, confirmHandover };
+export const aiMatchesController = { aiMatches, aiMatchesForFound, getMyMatches, getChallenge, verifyOwnership, approveMatch, startHandover, confirmHandover };

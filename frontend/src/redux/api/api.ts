@@ -247,6 +247,16 @@ const api = baseApi.injectEndpoints({
           method: "GET",
         };
       },
+      providesTags: ["claims"],
+    }),
+
+    verifyClaimHandover: builder.mutation({
+      query: ({ claimId, otp }: { claimId: string; otp: string }) => ({
+        url: `/claims/${claimId}/verify-handover`,
+        method: "POST",
+        body: { otp },
+      }),
+      invalidatesTags: ["claims", "myFoundItems", "foundItems", "adminData", "notifications"],
     }),
     // admin stats
     adminStats: builder.query({
@@ -323,7 +333,7 @@ const api = baseApi.injectEndpoints({
           body: data,
         };
       },
-      invalidatesTags: ["adminData"],
+      invalidatesTags: ["adminData", "claims", "myFoundItems", "foundItems"],
     }),
 
     // mark lost item as found
@@ -441,6 +451,14 @@ const api = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["matches", "notifications", "adminData"],
     }),
+    approveMatch: builder.mutation({
+      query: ({ matchId, otp }: { matchId: string; otp: string }) => ({
+        url: `/ai-matches/${matchId}/approve`,
+        method: "POST",
+        body: { otp },
+      }),
+      invalidatesTags: ["matches", "notifications", "adminData"],
+    }),
     startHandover: builder.mutation({
       query: (matchId: string) => ({ url: `/ai-matches/${matchId}/handover`, method: "POST" }),
       invalidatesTags: ["matches", "notifications", "adminData"],
@@ -505,6 +523,7 @@ export const {
   useChangeUsernameMutation,
   useCreateClaimMutation,
   useMyClaimsQuery,
+  useVerifyClaimHandoverMutation,
   useGetMyLostItemQuery,
   useEditMyLostItemMutation,
   useDeleteMyLostItemMutation,
@@ -536,6 +555,7 @@ export const {
   useLazyGetAiMatchesForLostQuery,
   useLazyGetOwnershipChallengeQuery,
   useVerifyOwnershipMutation,
+  useApproveMatchMutation,
   useStartHandoverMutation,
   useConfirmHandoverMutation,
   useAiSearchMutation,

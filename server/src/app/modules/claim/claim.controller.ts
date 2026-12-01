@@ -80,9 +80,30 @@ const updateClaimStatus = async (req: Request, res: Response,next:NextFunction) 
    next(error)
   }
 };
+
+const verifyClaimHandover = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await claimsService.verifyClaimHandover(
+      req.params.claimId,
+      String(req.body?.otp || ""),
+      req.user
+    );
+
+    sendResponse(res, {
+      statusCode: StatusCodes.OK,
+      success: true,
+      message: "Handover verified. The item is now marked as received.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const claimsController = {
   createClaim,
   getClaim,
   updateClaimStatus,
-  getMyClaim
+  getMyClaim,
+  verifyClaimHandover
 };

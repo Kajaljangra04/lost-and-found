@@ -127,18 +127,19 @@ model LostItem {
 }
 
 model Claim {
-  id                     String    @id @default(uuid())
+  id                     String         @id @default(uuid())
   userId                 String
   foundItemId            String
-  isDeleted              Boolean   @default(false)
+  isDeleted              Boolean        @default(false)
   deletedAt              DateTime?
-  status                 status    @default(PENDING)
+  status                 status         @default(PENDING)
   distinguishingFeatures String?
   lostDate               DateTime
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
-  user                   User      @relation(fields: [userId], references: [id])
-  foundItem              FoundItem @relation(fields: [foundItemId], references: [id])
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+  user                   User           @relation(fields: [userId], references: [id])
+  foundItem              FoundItem      @relation(fields: [foundItemId], references: [id])
+  handover               ClaimHandover?
 
   @@map("claims")
 }
@@ -147,6 +148,7 @@ enum status {
   PENDING
   APPROVED
   REJECTED
+  RECEIVED
 }
 
 enum userRole {
@@ -174,18 +176,19 @@ enum MatchStatus {
 }
 
 model MatchCandidate {
-  id          String      @id @default(uuid())
+  id          String            @id @default(uuid())
   lostItemId  String
   foundItemId String
   score       Float
   confidence  String
   explanation String
-  status      MatchStatus @default(POTENTIAL_MATCH)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  lostItem    LostItem    @relation(fields: [lostItemId], references: [id], onDelete: Cascade)
-  foundItem   FoundItem   @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  status      MatchStatus       @default(POTENTIAL_MATCH)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  lostItem    LostItem          @relation(fields: [lostItemId], references: [id], onDelete: Cascade)
+  foundItem   FoundItem         @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
   handover    Handover?
+  approvalOtp MatchApprovalOtp?
 
   @@unique([lostItemId, foundItemId])
   @@index([lostItemId, score])
@@ -237,4 +240,32 @@ model Handover {
   matchCandidate   MatchCandidate @relation(fields: [matchCandidateId], references: [id], onDelete: Cascade)
 
   @@map("handovers")
+}
+
+model MatchApprovalOtp {
+  id               String         @id @default(uuid())
+  matchCandidateId String         @unique
+  otpHash          String
+  expiresAt        DateTime
+  attempts         Int            @default(0)
+  sentAt           DateTime       @default(now())
+  verifiedAt       DateTime?
+  matchCandidate   MatchCandidate @relation(fields: [matchCandidateId], references: [id], onDelete: Cascade)
+
+  @@map("matchApprovalOtps")
+}
+
+model ClaimHandover {
+  id           String    @id @default(uuid())
+  claimId      String    @unique
+  otpHash      String
+  otpEncrypted String
+  expiresAt    DateTime
+  attempts     Int       @default(0)
+  sentAt       DateTime  @default(now())
+  verifiedAt   DateTime?
+  receivedAt   DateTime?
+  claim        Claim     @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@map("claimHandovers")
 }

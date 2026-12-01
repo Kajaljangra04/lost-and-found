@@ -70,13 +70,13 @@ async function generateText(prompt: string, budgetMs = 8000): Promise<string> {
 
 const aiSearchItems = async (
   searchQuery: string,
-  filters: { type?: "ALL" | "LOST" | "FOUND"; location?: string; category?: string; dateFrom?: string; dateTo?: string } = {},
+  filters: { type?: "ALL" | "LOST" | "FOUND"; location?: string; category?: string; dateFrom?: string; dateTo?: string; includeSamples?: boolean } = {},
 ) => {
   console.log("User search:", searchQuery);
   try {
     // Fetch found items
     const foundItems = await prisma.foundItem.findMany({
-      where: { isDeleted: false, isClaimed: false },
+      where: { isDeleted: false, isClaimed: false, isSample: filters.includeSamples === true },
       include: {
         category: true,
         user: { select: { id: true, username: true } },
@@ -85,7 +85,7 @@ const aiSearchItems = async (
 
     // Fetch lost items
     const lostItems = await prisma.lostItem.findMany({
-      where: { isDeleted: false, isFound: false },
+      where: { isDeleted: false, isFound: false, isSample: filters.includeSamples === true },
       include: {
         category: true,
         user: { select: { id: true, username: true } },
@@ -183,7 +183,7 @@ const aiSearchItems = async (
     console.error("AI Search Error:", error);
     // fallback to simple search
     const foundItems = await prisma.foundItem.findMany({
-      where: { isDeleted: false, isClaimed: false },
+      where: { isDeleted: false, isClaimed: false, isSample: filters.includeSamples === true },
       include: {
         category: true,
         user: { select: { id: true, username: true } },
@@ -191,7 +191,7 @@ const aiSearchItems = async (
     });
 
     const lostItems = await prisma.lostItem.findMany({
-      where: { isDeleted: false, isFound: false },
+      where: { isDeleted: false, isFound: false, isSample: filters.includeSamples === true },
       include: {
         category: true,
         user: { select: { id: true, username: true } },
@@ -207,7 +207,7 @@ const performSimpleSearch = (
   searchQuery: string,
   foundItems: any[],
   lostItems: any[],
-  filters: { type?: "ALL" | "LOST" | "FOUND"; location?: string; category?: string; dateFrom?: string; dateTo?: string } = {},
+  filters: { type?: "ALL" | "LOST" | "FOUND"; location?: string; category?: string; dateFrom?: string; dateTo?: string; includeSamples?: boolean } = {},
 ) => {
   const matchesFilters = (item: any) => {
     const locationOk = !filters.location ||

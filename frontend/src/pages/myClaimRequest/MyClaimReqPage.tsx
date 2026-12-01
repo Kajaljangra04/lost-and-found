@@ -35,17 +35,28 @@ const MyClaimReqPage = () => {
           label: "Pending",
         };
       case "APPROVED":
+        return {
+          icon: <FaClock className="h-3.5 w-3.5" />,
+          badge: "badge badge-warn",
+          label: "Awaiting Handover",
+        };
       case "ACCEPTED":
         return {
           icon: <FaCheckCircle className="h-3.5 w-3.5" />,
           badge: "badge badge-ok",
-          label: "Approved",
+          label: "Accepted",
         };
       case "REJECTED":
         return {
           icon: <FaTimesCircle className="h-3.5 w-3.5" />,
           badge: "badge badge-danger",
           label: "Rejected",
+        };
+      case "RECEIVED":
+        return {
+          icon: <FaCheckCircle className="h-3.5 w-3.5" />,
+          badge: "badge badge-ok",
+          label: "Received",
         };
       default:
         return {
@@ -195,9 +206,10 @@ const MyClaimReqPage = () => {
               >
                 <option value="ALL">All Status</option>
                 <option value="PENDING">Pending</option>
-                <option value="APPROVED">Approved</option>
+                <option value="APPROVED">Awaiting Handover</option>
                 <option value="ACCEPTED">Accepted</option>
                 <option value="REJECTED">Rejected</option>
+                <option value="RECEIVED">Received</option>
               </select>
 
               <select
@@ -376,13 +388,45 @@ const MyClaimReqPage = () => {
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <Link
-                            to={`/foundItems/${claim?.foundItem?.id}`}
-                            className="btn btn-outline btn-sm"
-                          >
-                            <FaEye />
-                            View Details
-                          </Link>
+                          <div className="flex min-w-52 flex-col items-start gap-2">
+                            <Link
+                              to={`/foundItems/${claim?.foundItem?.id}`}
+                              className="btn btn-outline btn-sm"
+                            >
+                              <FaEye />
+                              View Details
+                            </Link>
+
+                            {claim.status === "APPROVED" && claim.handover?.otp && claim.handover?.expiresAt &&
+                              new Date(claim.handover.expiresAt) > new Date() && (
+                                <div className="rounded-xl border border-line bg-surface-2 p-3">
+                                  <p className="mb-1 text-xs font-semibold text-ink">
+                                    Your handover code
+                                  </p>
+                                  <p className="text-2xl font-bold tracking-[0.25em] text-accent">
+                                    {claim.handover.otp}
+                                  </p>
+                                  <p className="mt-1 max-w-48 text-xs text-ink-mute">
+                                    Share this code with the finder only when you physically receive your item.
+                                  </p>
+                                  <p className="mt-1 text-xs text-ink-mute">
+                                    Expires: {new Date(claim.handover.expiresAt).toLocaleTimeString()}
+                                  </p>
+                                </div>
+                              )}
+
+                            {claim.status === "APPROVED" && !claim.handover?.otp && (
+                              <span className="text-xs text-ink-mute">
+                                Handover code expired or unavailable. Contact support.
+                              </span>
+                            )}
+
+                            {claim.status === "RECEIVED" && (
+                              <span className="badge badge-ok">
+                                Handover completed
+                              </span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

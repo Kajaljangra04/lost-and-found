@@ -6,3 +6,7 @@ dist
 /dist/*
 #ignore dist folder
 /dist/**
+
+# Local environment files
+.env
+.env'

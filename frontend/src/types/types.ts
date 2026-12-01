@@ -65,6 +65,23 @@ export type Claim = {
   lostDate?: string;
   distinguishingFeatures?: string;
   foundItem?: FoundItem;
+  handover?: {
+    otp?: string | null;
+    expiresAt?: string;
+    receivedAt?: string | null;
+    verifiedAt?: string | null;
+  } | null;
+};
+
+export type FoundItemClaim = {
+  id: string;
+  status: string;
+  user?: { username?: string };
+  handover?: {
+    expiresAt?: string;
+    verifiedAt?: string | null;
+    receivedAt?: string | null;
+  } | null;
 };
 
 export type RecentActivity = {

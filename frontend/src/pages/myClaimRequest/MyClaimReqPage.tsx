@@ -256,6 +256,57 @@ const MyClaimReqPage = () => {
           </div>
         </div>
 
+        {/* Active Handover OTP Banner */}
+        {(() => {
+          const activeHandovers = (claimsData?.data || []).filter(
+            (c: Claim) =>
+              c.status === "APPROVED" &&
+              c.handover?.otp &&
+              c.handover?.expiresAt &&
+              new Date(c.handover.expiresAt) > new Date()
+          );
+          if (!activeHandovers.length) return null;
+          return (
+            <div className="mb-6 rounded-2xl border border-accent/40 bg-accent/10 p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-base font-bold text-ink">
+                  Active Handover Verification Code ({activeHandovers.length})
+                </h2>
+                <span className="badge badge-accent">Awaiting Physical Handover</span>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {activeHandovers.map((claim: Claim) => (
+                  <div
+                    key={claim.id}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-surface-2 p-4 sm:flex-row sm:items-center"
+                  >
+                    <div>
+                      <p className="font-semibold text-ink">
+                        {claim?.foundItem?.foundItemName}
+                      </p>
+                      <p className="text-xs text-ink-mute">
+                        Finder: {claim?.foundItem?.user?.username || "Unknown"} · Expires{" "}
+                        {new Date(claim.handover!.expiresAt!).toLocaleTimeString()}
+                      </p>
+                      <p className="mt-1 text-xs text-ink-dim">
+                        Share this 6-digit code with the finder only when receiving the item.
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-accent/30 bg-surface-1 px-4 py-2 text-center">
+                      <span className="block text-[10px] uppercase tracking-wider text-ink-mute">
+                        Handover OTP
+                      </span>
+                      <span className="text-2xl font-extrabold tracking-[0.25em] text-accent">
+                        {claim.handover!.otp}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Claims Table */}
         {filteredAndSortedClaims.length === 0 ? (
           <div className="py-16 text-center">

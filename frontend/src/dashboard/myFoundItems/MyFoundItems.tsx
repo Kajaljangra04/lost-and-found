@@ -222,6 +222,72 @@ const MyFoundItems = () => {
 
         {error && <QueryErrorBanner />}
 
+        {/* Active Handover OTP Verification Panel */}
+        {(() => {
+          const pendingHandovers = (myFoundItems?.data || []).flatMap((item: MyFoundItem) =>
+            (item.claim || [])
+              .filter(
+                (c) =>
+                  c.status === "APPROVED" &&
+                  !c.handover?.receivedAt &&
+                  c.handover?.expiresAt &&
+                  new Date(c.handover.expiresAt) > new Date()
+              )
+              .map((claim) => ({ item, claim }))
+          );
+          if (!pendingHandovers.length) return null;
+          return (
+            <div className="mb-8 rounded-2xl border border-accent/40 bg-accent/10 p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-base font-bold text-ink">
+                  Verify Handover OTP ({pendingHandovers.length})
+                </h2>
+                <span className="badge badge-accent">Action Required</span>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {pendingHandovers.map(({ item, claim }) => (
+                  <div
+                    key={claim.id}
+                    className="rounded-xl border border-line bg-surface-2 p-4"
+                  >
+                    <p className="font-semibold text-ink">{item.foundItemName}</p>
+                    <p className="mb-3 text-xs text-ink-mute">
+                      Claimant: {claim.user?.username || "Claimant"} · Expires{" "}
+                      {new Date(claim.handover!.expiresAt!).toLocaleTimeString()}
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        aria-label="Top claim handover OTP"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={otpByClaim[claim.id] || ""}
+                        onChange={(e) =>
+                          setOtpByClaim((previous) => ({
+                            ...previous,
+                            [claim.id]: e.target.value.replace(/\D/g, "").slice(0, 6),
+                          }))
+                        }
+                        placeholder="Enter 6-digit OTP"
+                        className="field flex-1"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          isVerifyingHandover || (otpByClaim[claim.id] || "").length !== 6
+                        }
+                        onClick={() => handleVerifyHandover(claim.id)}
+                        className="btn btn-primary btn-sm whitespace-nowrap"
+                      >
+                        {isVerifyingHandover ? "Verifying..." : "Verify handover"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Table */}
         {myFoundItems?.data?.length === 0 ? (
           <div className="py-16 text-center">

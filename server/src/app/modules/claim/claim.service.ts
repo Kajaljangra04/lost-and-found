@@ -320,8 +320,15 @@ const verifyClaimHandover = async (
     throw new AppError(403, "Only the finder who reported this item can verify the handover.");
   }
 
-  if (claim.status !== "APPROVED" || claim.foundItem.isClaimed) {
+  if (claim.status !== "APPROVED" || claim.handover?.receivedAt) {
     throw new AppError(409, "This claim is not awaiting handover.");
+  }
+
+  if (claim.foundItem.isClaimed) {
+    await prisma.foundItem.update({
+      where: { id: claim.foundItemId },
+      data: { isClaimed: false, status: "HANDOVER_PENDING" },
+    });
   }
 
   if (!claim.handover) {
